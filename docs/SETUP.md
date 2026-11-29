@@ -1,0 +1,284 @@
+# Manual setup: GitHub source to Managed Runtime Test and Prod
+
+This is the repeatable setup for the public demo, not an instruction to upload
+your existing internal apps. The workflows contain no tenant-specific IDs or
+credentials and cannot deploy until you configure them.
+
+## 1. Understand the identities
+
+| Identity | Role |
+| --- | --- |
+| GitHub user/collaborator | Edits/pushes pipeline files; does not authorize Managed Runtime |
+| Entra app registration | Defines the deployment application/client ID |
+| Entra service principal | Tenant-local deployment identity under Enterprise applications |
+| Runtime app ID | Destination app selected by `ms.config.json` |
+| Environment ID | Destination Power Platform environment |
+
+Microsoft supplies reusable Actions. This repository supplies your source,
+workflow and configuration. You supply the Entra identity and environment grants.
+
+## 2. Prepare dedicated runtime targets once
+
+Choose approved, distinct Test and Prod environments with effective external
+artifact deployment enabled. Ask the appropriate admin to confirm environment
+group policies. Empty `ms app list` output is not policy or permission evidence.
+
+Use the CLI's documented `ms app create --repo none` flow to create dedicated
+demo apps, one in each environment. For example, with your own environment IDs:
+
+```powershell
+ms app create .\demo-targets\test `
+  --display-name "Managed Runtime Public Demo - Test" `
+  --environment-id "<YOUR_TEST_ENVIRONMENT_ID>" --repo none --cloud public `
+  --build-path dist --build-command "npm run build" --build-entry-point index.html
+
+ms app create .\demo-targets\prod `
+  --display-name "Managed Runtime Public Demo - Prod" `
+  --environment-id "<YOUR_PROD_ENVIRONMENT_ID>" --repo none --cloud public `
+  --build-path dist --build-command "npm run build" --build-entry-point index.html
+```
+
+Use a separately approved local scratch path, not this repository's source folder.
+Read the generated config and record exact app/environment IDs. No need to commit
+the generated scaffold here. An app can be created before local scaffolding fails;
+if a command is ambiguous, inspect cloud state before retrying to avoid duplicates.
+
+Targets are long-lived: ordinary releases update their existing IDs/URLs.
+Do not create new apps on every pipeline run. Grant app Play/Edit permissions
+separately using supported sharing controls; deployment does not establish them.
+
+## 3. Register the deployment identity in Microsoft Entra ID
+
+In the tenant containing the target environments:
+
+1. Azure portal > Microsoft Entra ID > App registrations > New registration.
+2. Use a single-tenant registration, such as `cmr-demo-test-deployer`.
+3. Leave redirect URI empty.
+4. Record Application (client) ID and Directory (tenant) ID.
+5. Locate the corresponding Enterprise application and record its Object ID.
+6. Create an approved-duration client secret under Certificates & secrets.
+7. Copy the secret **Value** directly into protected GitHub environment secrets.
+
+Never paste a secret in chat, Markdown, a workflow file, source or command history.
+The secret's **ID** is not the credential. Plan rotation/expiry monitoring.
+Separate Test and Prod registrations limit the blast radius; one identity with
+both grants should only be used if explicitly approved for the demo.
+
+## 4. What permissions does the app registration need?
+
+**Do not add arbitrary Microsoft Graph delegated/application API permissions
+to make deployment work.** The documented deployment authorization is an
+environment grant to the service principal.
+
+First determine whether each target environment is Dataverse-enabled.
+
+### Dataverse-enabled
+
+Power Platform admin center > environment > Settings > Users + permissions >
+Application users:
+
+1. Create an application user for the registration's client ID.
+2. Select the business unit.
+3. The current Microsoft deployment guide specifies **System Administrator**
+   and **System Customizer** roles.
+4. Verify the application user and intended environment.
+
+#### Is System Administrator really required? What is it for?
+
+**For Microsoft's currently documented deployment recipe, yes. We have not
+established that it is the smallest possible permission set.** The deployment
+guide explicitly requires both roles and associates missing roles with:
+
+```text
+Forbidden - 'Repositories.MicrosoftApps.Deploy.Write'
+```
+
+This is environment authorization for the unattended deployment identity.
+It is not a solution-import requirement, does not turn the app into
+solution-based ALM, and does not mean the app itself needs Dataverse data.
+The app registration authenticates the identity; the application user's
+environment roles authorize its operations.
+
+| Question | Answer |
+| --- | --- |
+| Does this make the identity tenant Global Administrator? | No. This Dataverse role is scoped to the particular environment. |
+| Is it limited to deploying this one app? | No. System Administrator is a broad environment role with full Dataverse administration and data access. Treat the credential accordingly. |
+| Why assign System Customizer as well? | Microsoft's deployment recipe names both. Its internal role checks and minimum privilege set are not explained; do not assume one can be omitted. |
+| Can a custom deployment-only role replace them? | Not established by this demo or the cited deployment guide. Obtain supported privilege guidance and validate it in isolation before relying on it. |
+| Does a successful read-only canary prove deployment permission? | No. It proves the checked read operation; an approved Test deployment is still needed to establish write access. |
+| Should every maker or maker environment receive this grant? | No. Onboard approved target environments and deployment identities deliberately. |
+
+For the demo, use dedicated Test/Prod targets in approved environments and keep
+deployment disabled until the grants are approved. Dedicated app targets avoid
+overwriting important apps, but **do not narrow an environment-wide role**.
+Dedicated environments limit that role's scope more effectively.
+
+For production, prefer separate Test/Prod service principals and environment
+secrets, enforce the Prod reviewer gate, protect pipeline changes, monitor secret
+expiry/rotation and review role assignments periodically. Removing the role later
+may break releases; validate any narrower replacement before switching.
+
+If broad Dataverse access is unacceptable, pause deployment and obtain a supported
+least-privilege deployment design from Microsoft. Do not invent a custom-role
+privilege list, treat a successful read as proof of write access, or substitute
+a human administrator's cached login.
+
+References:
+[Managed Runtime deployment grants and forbidden-write troubleshooting](https://learn.microsoft.com/microsoft-365/copilot-managed-runtime/developer/apps/deploy-managed-apps-github-actions),
+[Dataverse role scope and permissions](https://learn.microsoft.com/power-platform/admin/database-security).
+
+### Non-Dataverse
+
+The guide specifies **EnvironmentAdmin** through the Business Application
+Platform role-assignment API or the Power Platform for Admins connector's
+**Edit Environment Role Assignment** action.
+
+Use the **Enterprise application/service-principal Object ID**, not the app
+registration Object ID. Have an authorized environment admin perform the grant
+using the official recipe for your tenant and environment.
+
+These are broad documented grants, **not a proven least-privilege design**.
+Get administrator/security approval before assigning them. Do not assume
+an Azure subscription Contributor role or Azure DevOps/GitHub access authorizes
+Managed Runtime deployment.
+
+This does not prove source-clone access to a maker's platform-managed repository,
+or grant end users access to SharePoint/other data. The demo has no connectors.
+
+Reference: [official service-principal environment grants](https://learn.microsoft.com/microsoft-365/copilot-managed-runtime/developer/apps/deploy-managed-apps-github-actions).
+
+## 5. Configure GitHub environments as the repository owner
+
+Settings > Environments > create `test` and `prod`.
+
+For each environment, add:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `CMR_APP_ID` | Variable | That stage's dedicated demo app GUID |
+| `CMR_ENVIRONMENT_ID` | Variable | That stage's environment GUID |
+| `CMR_DEPLOY_ENABLED` | Variable | `false` initially |
+| `PP_SP_CLIENT_ID` | Secret | Client ID of that stage's Entra registration |
+| `PP_SP_TENANT_ID` | Secret | Directory/tenant ID |
+| `PP_SP_CLIENT_SECRET` | Secret | Client secret **Value** |
+
+Client/tenant IDs are identifiers, not passwords; keeping all three auth inputs
+as environment secrets makes setup consistent. They are distinct from runtime
+app/environment IDs.
+
+An existing GitHub environment named for a tenant does not automatically supply
+secrets to `test` or `prod`. GitHub environment secrets are environment-specific.
+Create the stage environments and populate their secrets explicitly; do not
+rename an existing environment or move credentials without checking its users.
+
+Configure **Prod required reviewers**, prevent self-review where supported,
+restrict bypass where supported, and allow only the protected default branch.
+Reviewers must validate Test before approving the Prod job.
+
+If required-reviewer protection is unavailable or unconfigured, **do not set
+Prod enablement to true**. Naming a YAML environment does not enforce approval.
+Protect default-branch changes and require pipeline-code review.
+
+A collaborator with push access may not be able to configure these settings.
+The repository owner/admin must complete this step.
+
+## 6. Check toolchain and service routing
+
+The workflows pin Node 24.11.0, CLI 1.0.1 and immutable GitHub/Microsoft action
+commits. Offline CLI 1.0.1 packing with legacy version-0.0 configuration has been
+locally exercised for this static app; live SP authentication/deployment has not.
+
+The deploy action has a service-cloud input named `cloud`, defaulting upstream
+to `test`. This is **not** your deployment stage/environment. Here it is explicitly
+set to action `cloud: prod`, while our independent verification uses CLI
+`--cloud public`. Runtime app/environment IDs still determine the actual target.
+Action/CLI cloud conventions differ; confirm live service routing in the read-only
+check and Test deployment before enabling Prod. Do not assume a successful
+offline pack proves credentials or service compatibility.
+
+## 7. Run the read-only identity check first
+
+Once workflows are on the default branch:
+
+Actions > **Verify deployment identity (read only)** > Run workflow > select Test.
+
+The workflow verifies all three SP credentials are present and invokes
+`ms app info` for your configured app/environment. It checks the exact identity
+and artifact-only deployment mode.
+
+It does **not** deploy or prove write permission. If it asks for human login,
+stop; do not sign in as yourself, copy a user token cache, or disable SP mode.
+Investigate tenant/client/secret expiry, environment grants and version/routing.
+
+Then run it for Prod; the configured reviewer gate should apply before accessing
+production secrets. Verify the gate actually waits before any Prod run.
+
+## 8. Release a new committed demo version to Test
+
+After read-only validation and approval to deploy the demo:
+
+1. Set only `test` environment `CMR_DEPLOY_ENABLED` to `true`.
+2. Edit/review/merge `examples\hello-runtime\index.html` on the default branch.
+3. Actions > **Release latest demo source** > default branch.
+4. Keep `include_prod=false`.
+5. Inspect build, pack, deployment and independent commit verification.
+6. Open the target app and verify the page displays that source SHA and works.
+
+Every dispatch selects its current committed SHA. It does not reuse a fixed
+November release. Unsaved edits and new commits made after dispatch aren't part
+of that run.
+
+Build runs with no deployment secrets. A second job downloads only its compiled
+files and uses a generated no-op build command for `ms-app-pack`; this packages
+the existing build, rather than running source build code with deployment credentials.
+
+The action input `app-id` is the **SP client ID**. The actual runtime app ID
+comes from the generated target `ms.config.json`. Do not swap these values.
+
+## 9. Include approval-gated Prod
+
+Only after Test deployment, runtime validation, Prod identity check and reviewer
+configuration succeed:
+
+1. Set `prod` environment `CMR_DEPLOY_ENABLED` to `true`.
+2. Dispatch **Release latest demo source** with `include_prod=true`.
+3. That run builds/deploys Test first.
+4. Validate that specific Test run's app behavior.
+5. Approve the waiting Prod job through the protected environment.
+
+Prod downloads the verified Test release from the **same workflow run**, checks
+artifact/test-evidence bindings and payload hashes, changes app/environment
+identity in root/stage metadata, then creates a separate Prod ZIP.
+
+Prod does not fetch newer source, rebuild, run npm install, or invoke `ms-app-pack`.
+The immutable source SHA and unchanged client/non-configuration hashes follow
+the release. The platform deployment commit is a different identifier.
+
+This example starts a new build/Test run when including Prod; it does not provide
+a separate "promote workflow run X" dispatch yet.
+
+## 10. Failure and recovery
+
+- Empty output, missing returned platform commit, pending approval or live-commit
+  mismatch is **not verified deployment success**. Prod stays blocked.
+- The ZIP/provenance is retained before upload; inspect it and the platform state
+  if a submission times out or fails ambiguously.
+- Do not blindly press "Re-run failed jobs" after a write may have succeeded.
+- Concurrency covers this workflow, not other repos or manual app updates.
+- Artifact expiry/retention is configured for the demo, not a permanent audit store.
+- No global idempotency ledger or automated rollback is implemented.
+- App sharing, data isolation and consumer cutover are separate setup concerns.
+
+## 11. Extend to real maker-created apps later
+
+For a Studio/Cowork app, first prove source access to its actual platform-managed
+Git repo and capture the latest committed revision under an approved identity.
+The deployment SP grant alone does not establish that capability.
+
+Do not call a GitHub copy "latest Studio source" unless an explicit, validated
+sync/intake mechanism updates it. Connector/schema mappings and protected
+generated code need app-specific handling outside this static demo.
+
+Real app code, artifacts and configuration may expose tenant/customer data.
+Public workflow logs and downloadable artifacts make this repo suitable only
+for approved public demonstration content.
