@@ -271,6 +271,96 @@ a separate "promote workflow run X" dispatch yet.
 
 ## 11. Extend to real maker-created apps later
 
+### Intended platform service: onboard once, release repeatedly
+
+The current workflow is a deployment demo with pre-created targets and two
+target-ID variables. It is **not yet the scalable onboarding service**.
+Creating targets manually and adding per-app GitHub variables is not the intended
+operating model for hundreds of apps.
+
+An onboarding request should identify the maker's source app, owner and approved
+destination stages. Automation should verify source access, create missing
+artifact-only targets once, persist their IDs in a central registry, and reuse
+those IDs for ordinary releases. Keep the maker's authoritative source unchanged
+unless a source migration is explicitly agreed.
+
+| Registry record | Essential fields |
+| --- | --- |
+| App | Stable app key, authoritative source binding, source app/environment IDs where applicable, onboarding/source-access state |
+| Environment | Stage/environment key, Power Platform environment ID, approved deployment identity reference |
+| Target | App key, environment key, runtime app ID, provisioning state |
+| Release | App key, exact source SHA, artifact/payload digests, Test verification and approval/deployment evidence |
+
+Credentials remain in an approved secret store, not registry records. GitHub
+environments retain stage credentials and reviewer controls; app-specific
+destination IDs come from the registry.
+
+A CoE-managed Dataverse registry is a possible customer implementation; storing
+registry records in Dataverse does **not** make runtime apps solution-aware.
+Do not assume an existing CoE inventory already discovers these apps. A protected
+catalog can prototype the schema, but durable provisioning coordination and
+release records need an appropriate persistence design before production.
+Registry backend selection and implementation are still pending.
+
+Provisioning must serialize requests for each app/environment pair, record intent
+before creation, and reconcile ambiguous responses before retrying. An app can
+exist even if CLI scaffolding fails. Display names alone are not a unique identity
+or proof that a previous create failed. Record/reuse returned app IDs and do not
+invent an undocumented server-side idempotency guarantee.
+
+### Does the maker need to share with the service principal?
+
+Possibly, if the supported source-access mechanism uses that principal.
+**Do not assume the deployment service principal must also be the source reader.**
+Source authorization, Git authentication and target deployment authorization
+are separate checks.
+
+Official collaboration/sharing documentation establishes that:
+
+- A maker can grant a user/group **Edit** access. For platform-managed Git this
+  includes repository access; it is contributor access, not a read-only grant.
+- An authorized collaborator can discover and clone that app.
+- For external GitHub repositories, source access must be granted separately in
+  GitHub.
+
+The documentation describes users/groups and accepts Entra object IDs.
+Accepting a GUID does **not** establish that service-principal recipients are
+supported by the backend.
+
+Inspection of published `@microsoft/cmr-cli` **1.0.1** adds another boundary:
+`ms app clone` performs app discovery through the CLI, but its Git clone path
+configures Git Credential Manager with user OAuth authorize/device endpoints
+and offline access. It does not automatically pass the CLI service-principal
+token into Git. The share command passes object-ID references to the backend
+without establishing which recipient types that backend permits.
+
+Consequently, neither an environment-admin grant nor a successful app-share
+response alone proves unattended source access. This source inspection is not
+a live permission test and does not prove every possible app-only Git adapter
+is unsupported.
+
+### Source-access acceptance gate
+
+Keep onboarding in a `source-access-pending` state until an approved source
+identity can discover the intended app and fetch an exact source revision on
+a clean runner with **no human login or copied credential cache**.
+
+For a controlled pilot, first establish supported app-only repository access
+with Microsoft, then test its required grant and Git authentication mechanism
+against a disposable maker app. A successful test must identify the intended
+app/repository and capture a full commit SHA. Do not add broad Graph permissions,
+take ownership or share apps with new identities speculatively.
+
+If native platform-Git app-only access is unavailable, an explicitly approved
+source-intake process into a governed repository is an alternative. A one-time
+human clone is only a snapshot, not an unattended "latest Studio source" feed.
+Any ongoing synchronization and source-authority decision must be explicit.
+Do not implement pipeline authentication by reusing a human token cache.
+
+References:
+[Share apps and contributor repository access](https://learn.microsoft.com/microsoft-365/copilot-managed-runtime/developer/apps/share-app),
+[Collaborate on a maker-created app](https://learn.microsoft.com/microsoft-365/copilot-managed-runtime/developer/apps/collaborate-on-app).
+
 For a Studio/Cowork app, first prove source access to its actual platform-managed
 Git repo and capture the latest committed revision under an approved identity.
 The deployment SP grant alone does not establish that capability.

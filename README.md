@@ -13,6 +13,10 @@ Those apps may have platform-managed Git repositories. A Studio save does not
 update this repository. A source-access/synchronization adapter must be validated
 before this can release their latest changes.
 
+The intended platform service uses a **central app/target registry and automated
+one-time provisioning**, not per-app GitHub variables. That extension is not yet
+implemented. See [the onboarding design and source-access acceptance gate](docs/SETUP.md#11-extend-to-real-maker-created-apps-later).
+
 No real app/environment identifiers, credentials, SharePoint destinations or
 existing application artifacts are committed here.
 
