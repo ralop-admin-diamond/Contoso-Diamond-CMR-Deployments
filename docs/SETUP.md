@@ -339,6 +339,45 @@ response alone proves unattended source access. This source inspection is not
 a live permission test and does not prove every possible app-only Git adapter
 is unsupported.
 
+### Documented owner route and current CLI association limit
+
+Microsoft's [personal-environment lifecycle guide](https://learn.microsoft.com/microsoft-365/admin/manage/apps/personal-environments-lifecycle-copilot-managed-runtime#step-3-reassign-the-apps)
+explicitly accepts **service-principal Object IDs** for `ms admin add owner`.
+The caller needs the documented Global Administrator or Power Platform
+Administrator authorization. For platform-managed Git, CLI 1.0.1 describes this
+as adding backing-repository owners while preserving existing owners and leaving
+runtime app roles unchanged. Do not confuse this with granting tenant-admin
+permissions to the deployment SP.
+
+However, command availability is not proof that it supports every source app.
+On 2026-11-29, a maker-created app reported platform-managed Git and a clone URL,
+but the user's owner-add attempt returned:
+
+```text
+App <SOURCE_APP_ID> does not have a supported repository association,
+so its repository owners can't be changed with this command.
+```
+
+Inspection of CLI 1.0.1 identified the exact client-side gate: the owner command
+looks up the app and rejects it when `projectId` is absent, **before calling the
+repository-owner mutation API**. Read-only comparisons of three pilot source
+apps all showed a platform-managed repository/clone URL but no `projectId`.
+Only the user's reported owner-add attempt was observed; no mutation was
+attempted on the other two apps during this investigation.
+
+This establishes the failing precondition, not why the service/SDK omitted that
+association or whether the restriction is intentional. It is not the same as an
+owner-write permission denial, and broader roles or `--force` do not bypass this
+check. The runtime `projectId` association is not a Power Platform solution.
+Do not manufacture one, edit maker configs to add one, or patch the installed
+CLI bundle: this command resolves its target from the service, not local config.
+
+The documented owner command is therefore **not yet a validated onboarding path
+for these source apps**. Obtain a supported standalone-app ownership route or
+CLI/service fix from Microsoft before building automatic ownership assignment
+around it. Successful ownership would still leave app-only Git authentication
+to be verified separately.
+
 ### Source-access acceptance gate
 
 Keep onboarding in a `source-access-pending` state until an approved source
