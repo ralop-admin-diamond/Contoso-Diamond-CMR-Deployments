@@ -323,9 +323,12 @@ Official collaboration/sharing documentation establishes that:
 - For external GitHub repositories, source access must be granted separately in
   GitHub.
 
-The documentation describes users/groups and accepts Entra object IDs.
-Accepting a GUID does **not** establish that service-principal recipients are
-supported by the backend.
+The sharing guide describes users/groups and accepts Entra object IDs.
+The installed CLI 1.0.1 help goes further: it explicitly advertises service
+principals in `ms app share`, identified by their Enterprise application
+Object ID, including `--access edit`. This is a candidate source-access route
+that does not require repository ownership. The pilot has not yet validated
+a live SP Edit grant or unattended Git fetch.
 
 Inspection of published `@microsoft/cmr-cli` **1.0.1** adds another boundary:
 `ms app clone` performs app discovery through the CLI, but its Git clone path
@@ -377,6 +380,40 @@ for these source apps**. Obtain a supported standalone-app ownership route or
 CLI/service fix from Microsoft before building automatic ownership assignment
 around it. Successful ownership would still leave app-only Git authentication
 to be verified separately.
+
+### Development-stage native projects and lifecycle commands
+
+After the user enabled the `projects` and `alm` features, read-only inspection of
+CLI 1.0.1 exposed the following capabilities. Both flags are **development-stage**;
+their presence is not a production support or migration guarantee.
+
+| Surface | Advertised capabilities |
+| --- | --- |
+| `ms project` | Create, list and inspect managed projects/apps; build, pack, deploy and inspect build/deployment status |
+| `ms project assign` / `unassign` | Project-scoped reader, contributor and owner roles for users, groups and SP Object IDs |
+| `ms project add deployment-target` | Register a native Test deployment; the project Prod deployment already exists |
+| `ms app add target` | Register native `test`/`prod` targets and write local target configuration overlays |
+| `ms app override data-source` | Target-specific bindings to existing connections, with schema-parity validation in the inspected implementation |
+| `ms project add/list/remove approval` | Preview controls for native Prod approvers |
+| `ms app deploy --target ...` | Select native Test/Prod; tracking may return an ID while approval is pending |
+
+**Safety:** with these capabilities enabled, `ms app deploy` defaults to
+`--target prod`. Always select the intended target explicitly.
+Native Git-backed deploys select a commit; `--artifact` is valid only for
+`repoType: none`. Neither command help nor a selected commit alone proves
+byte-identical artifact promotion between stages.
+
+The target-add help exposes target names, not destination environment-ID
+mapping. Do not equate native targets with the separate Power Platform
+environment/app instances used by the original artifact pilot. Isolation,
+existing-app compatibility and supported adoption/migration need validation
+before replacing that design. Enabling flags alone does not grant an SP access
+or attach an existing standalone maker app to a managed project.
+
+No project/target creation, approval setup, sharing or deployment was performed
+while inspecting these commands. Test SP Edit sharing on the actual maker
+source first, under an approved grant; it does not depend on adopting these
+development-stage project features.
 
 ### Source-access acceptance gate
 
